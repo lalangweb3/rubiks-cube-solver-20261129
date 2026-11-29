@@ -688,8 +688,8 @@ function solveCube(facelet: string): number[] {
 function main(): void {
   buildMoveTables();
   buildPruningTables();
-  const inputDir = process.argv[2] || process.env.INPUT_DIR || "/input";
-  const outputDir = process.argv[3] || process.env.OUTPUT_DIR || "/output";
+  const inputDir = process.env.MAKEFUN_INPUT_DIR || process.argv[2] || process.env.INPUT_DIR || "/input";
+  const outputDir = process.env.MAKEFUN_OUTPUT_DIR || process.argv[3] || process.env.OUTPUT_DIR || "/output";
   let ids: string[] = [];
   try {
     ids = fs
