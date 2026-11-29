@@ -557,27 +557,51 @@ function dfs2(
   }
 }
 
+// Key of the phase-2 (G1) state reached by applying p1 moves to (cp0, ep0).
+// Two p1 sequences reaching the same G1 state are redundant (same optimal p2),
+// so dedup by this key keeps the sample diverse.
+function p1G1Key(p1: number[], cp0: number[], ep0: number[]): number {
+  let cp = cp0.slice();
+  let ep = ep0.slice();
+  for (const m of p1) {
+    const mcp = MCP[m];
+    const mep = MEP[m];
+    const ncp = new Array<number>(8);
+    const nep = new Array<number>(12);
+    for (let i = 0; i < 8; i++) ncp[i] = cp[mcp[i]];
+    for (let i = 0; i < 12; i++) nep[i] = ep[mep[i]];
+    cp = ncp;
+    ep = nep;
+  }
+  return (slicePermOf(ep) * 40320 + cornerPermOf(cp)) * 40320 + edgePermUDOf(ep);
+}
+
 // Collect phase-1 solutions at exactly [minDepth, maxDepth], rotating the
 // DFS move order across passes so solutions come from different families.
+// Deduplicates by the reached G1 state (not by move sequence) so every
+// returned solution leads to a distinct phase-2 state.
 function collectP1(
   tw: number,
   fl: number,
   sl: number,
   minDepth: number,
   maxDepth: number,
-  maxSols: number
+  maxSols: number,
+  cp0: number[],
+  ep0: number[]
 ): number[][] {
   const sols: number[][] = [];
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   const rots = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
-  const perPass = Math.max(1, Math.ceil(maxSols / rots.length));
+  // Collect ~2x to survive G1-state dedup.
+  const perPass = Math.max(1, Math.ceil((maxSols * 2) / rots.length));
   for (const rot of rots) {
     if (aborted || sols.length >= maxSols) break;
     setMoveOrder(rot);
     const tmp: number[][] = [];
     dfs1(tw, fl, sl, 0, minDepth, maxDepth, -1, -1, [], tmp, perPass);
     for (const s of tmp) {
-      const key = s.join(",");
+      const key = p1G1Key(s, cp0, ep0);
       if (!seen.has(key)) {
         seen.add(key);
         sols.push(s);
@@ -599,7 +623,7 @@ function solveCube(facelet: string): number[] {
   const sl0 = sliceCombOf(ep0);
   nodes = 0;
   aborted = false;
-  nodeLimit = 150000000;
+  nodeLimit = 100000000;
 
   // Phase 1: find minimal depth, then collect diverse solutions there.
   let p1Depth = h1(tw0, fl0, sl0);
@@ -613,7 +637,17 @@ function solveCube(facelet: string): number[] {
       found = true;
     }
   }
-  const p1sols: number[][] = found ? collectP1(tw0, fl0, sl0, 0, p1Depth, 600) : [];
+  // Pool phase-1 candidates across depths d0..d0+5 (collection is cheap),
+  // then try phase 2 only on the most promising by predicted total.
+  const pool: number[][] = [];
+  if (found) {
+    pool.push(...collectP1(tw0, fl0, sl0, 0, p1Depth, 5000, cp0, ep0));
+    pool.push(...collectP1(tw0, fl0, sl0, p1Depth + 1, p1Depth + 1, 2500, cp0, ep0));
+    pool.push(...collectP1(tw0, fl0, sl0, p1Depth + 2, p1Depth + 2, 1700, cp0, ep0));
+    pool.push(...collectP1(tw0, fl0, sl0, p1Depth + 3, p1Depth + 3, 1200, cp0, ep0));
+    pool.push(...collectP1(tw0, fl0, sl0, p1Depth + 4, p1Depth + 4, 700, cp0, ep0));
+    pool.push(...collectP1(tw0, fl0, sl0, p1Depth + 5, p1Depth + 5, 500, cp0, ep0));
+  }
 
   let best: number[] | null = null;
   let bestLen = 99;
@@ -649,39 +683,17 @@ function solveCube(facelet: string): number[] {
     for (const m of p1) c = applyMove(c, m);
     return h2(slicePermOf(c[2]), cornerPermOf(c[0]), edgePermUDOf(c[2]));
   };
-  const orderP1 = (list: number[][]): number[][] =>
-    list
-      .map((p1, i) => ({ p1, h: p2h(p1), i }))
-      .sort((a, b) => a.h - b.h || a.i - b.i)
-      .map((x) => x.p1);
-
-  for (const p1 of orderP1(p1sols)) {
+  // Rank the whole pool by predicted total (p1 length + h2) ascending and
+  // try phase 2 only on the top 3500 most promising candidates. Stable
+  // sort keeps it deterministic.
+  const ranked = pool
+    .map((p1, i) => ({ p1, pred: p1.length + p2h(p1), i }))
+    .sort((a, b) => a.pred - b.pred || a.i - b.i)
+    .slice(0, 3500)
+    .map((x) => x.p1);
+  for (const p1 of ranked) {
     tryP2(p1);
     if (aborted || bestLen <= 18) break;
-  }
-
-  // Extra rounds: if still long (or nothing found), try phase-1 solutions
-  // one, two and three moves deeper.
-  if (!aborted && (best === null || bestLen > 18)) {
-    const extra = collectP1(tw0, fl0, sl0, p1Depth + 1, p1Depth + 1, 300);
-    for (const p1 of orderP1(extra)) {
-      tryP2(p1);
-      if (aborted || bestLen <= 18) break;
-    }
-  }
-  if (!aborted && (best === null || bestLen > 18)) {
-    const extra2 = collectP1(tw0, fl0, sl0, p1Depth + 2, p1Depth + 2, 200);
-    for (const p1 of orderP1(extra2)) {
-      tryP2(p1);
-      if (aborted || bestLen <= 18) break;
-    }
-  }
-  if (!aborted && (best === null || bestLen > 19)) {
-    const extra3 = collectP1(tw0, fl0, sl0, p1Depth + 3, p1Depth + 3, 120);
-    for (const p1 of orderP1(extra3)) {
-      tryP2(p1);
-      if (aborted || bestLen <= 18) break;
-    }
   }
 
   // Last-resort retry with a bigger budget if nothing was found.
