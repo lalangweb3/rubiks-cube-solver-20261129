@@ -451,6 +451,9 @@ function h2(sp: number, cp: number, ep: number): number {
 let nodes = 0;
 let nodeLimit = 150000000;
 let aborted = false;
+// Diagnostic: p1/p2 split of the best solution found by the last solveCube.
+let dbgP1Len = 0;
+let dbgP2Len = 0;
 // Move iteration order for DFS (rotated between collection passes so the
 // phase-1 solutions found come from different first-move families).
 let MOVE_ORDER: number[] = [];
@@ -670,6 +673,8 @@ function solveCube(facelet: string): number[] {
         if (total.length < bestLen) {
           best = total;
           bestLen = total.length;
+          dbgP1Len = p1.length;
+          dbgP2Len = out.moves.length;
         }
         break;
       }
@@ -766,7 +771,7 @@ function main(): void {
     const outDir = path.join(outputDir, id);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, "solution.txt"), moves.map((x) => MOVE_NAMES[x]).join(" "));
-    console.error("[solver] " + id + ": " + moves.length + " moves, nodes=" + nodes);
+    console.error("[solver] " + id + ": " + moves.length + " moves (p1=" + dbgP1Len + " p2=" + dbgP2Len + "), nodes=" + nodes);
   }
 }
 
