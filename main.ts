@@ -569,7 +569,7 @@ function collectP1(
 ): number[][] {
   const sols: number[][] = [];
   const seen = new Set<string>();
-  const rots = [0, 3, 6, 9, 12, 15];
+  const rots = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
   const perPass = Math.max(1, Math.ceil(maxSols / rots.length));
   for (const rot of rots) {
     if (aborted || sols.length >= maxSols) break;
@@ -613,7 +613,7 @@ function solveCube(facelet: string): number[] {
       found = true;
     }
   }
-  const p1sols: number[][] = found ? collectP1(tw0, fl0, sl0, 0, p1Depth, 200) : [];
+  const p1sols: number[][] = found ? collectP1(tw0, fl0, sl0, 0, p1Depth, 600) : [];
 
   let best: number[] | null = null;
   let bestLen = 99;
@@ -642,25 +642,45 @@ function solveCube(facelet: string): number[] {
     }
   };
 
-  for (const p1 of p1sols) {
+  // Order phase-1 candidates by their phase-2 heuristic (ascending) so the
+  // shortest totals are found first; stable sort keeps it deterministic.
+  const p2h = (p1: number[]): number => {
+    let c: Cube = [cp0.slice(), co0.slice(), ep0.slice(), eo0.slice()];
+    for (const m of p1) c = applyMove(c, m);
+    return h2(slicePermOf(c[2]), cornerPermOf(c[0]), edgePermUDOf(c[2]));
+  };
+  const orderP1 = (list: number[][]): number[][] =>
+    list
+      .map((p1, i) => ({ p1, h: p2h(p1), i }))
+      .sort((a, b) => a.h - b.h || a.i - b.i)
+      .map((x) => x.p1);
+
+  for (const p1 of orderP1(p1sols)) {
     tryP2(p1);
-    if (aborted || bestLen <= 19) break;
+    if (aborted || bestLen <= 18) break;
   }
 
-  // Second round: if still long (or nothing found), try phase-1 solutions
-  // one and two moves deeper.
-  if (!aborted && (best === null || bestLen > 20)) {
-    const extra = collectP1(tw0, fl0, sl0, p1Depth + 1, p1Depth + 1, 120);
-    for (const p1 of extra) {
+  // Extra rounds: if still long (or nothing found), try phase-1 solutions
+  // one, two and three moves deeper.
+  if (!aborted && (best === null || bestLen > 18)) {
+    const extra = collectP1(tw0, fl0, sl0, p1Depth + 1, p1Depth + 1, 300);
+    for (const p1 of orderP1(extra)) {
       tryP2(p1);
-      if (aborted || bestLen <= 20) break;
+      if (aborted || bestLen <= 18) break;
     }
   }
-  if (!aborted && (best === null || bestLen > 20)) {
-    const extra2 = collectP1(tw0, fl0, sl0, p1Depth + 2, p1Depth + 2, 80);
-    for (const p1 of extra2) {
+  if (!aborted && (best === null || bestLen > 18)) {
+    const extra2 = collectP1(tw0, fl0, sl0, p1Depth + 2, p1Depth + 2, 200);
+    for (const p1 of orderP1(extra2)) {
       tryP2(p1);
-      if (aborted || bestLen <= 20) break;
+      if (aborted || bestLen <= 18) break;
+    }
+  }
+  if (!aborted && (best === null || bestLen > 19)) {
+    const extra3 = collectP1(tw0, fl0, sl0, p1Depth + 3, p1Depth + 3, 120);
+    for (const p1 of orderP1(extra3)) {
+      tryP2(p1);
+      if (aborted || bestLen <= 18) break;
     }
   }
 
